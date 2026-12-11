@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>notes</title>
+  <!-- private page: ask search engines not to list it -->
+  <meta name="robots" content="noindex, nofollow">
+
+  <style>
+    body {
+      font-family: "Times New Roman", Times, serif;
+      font-size: 15px;
+      line-height: 1.6;
+      color: #000;
+      background: #fff;
+      max-width: 520px;
+      margin: 60px auto;
+      padding: 0 20px;
+    }
+    h1 { font-size: 26px; margin-bottom: 24px; }
+    a { color: #0000ee; }
+    a:visited { color: #551a8b; }
+    input, button { font-family: inherit; font-size: 14px; }
+    input[type=text], input[type=password] { border: 1px solid #999; padding: 4px 6px; }
+    button { cursor: pointer; }
+    .small { font-size: 13px; }
+    .muted { color: #666; }
+    .error { color: #b00; }
+    .hidden { display: none; }
+    .linkbtn { background: none; border: none; padding: 0; color: #0000ee; text-decoration: underline; font-size: 13px; }
+    .list { margin-top: 32px; }
+    .list-title { font-weight: bold; margin: 0 0 6px; }
+    .list-name { text-decoration: underline; }
+    .list-tools { font-size: 12px; color: #666; font-weight: normal; text-decoration: none; margin-left: 6px; }
+    .item { display: flex; align-items: flex-start; gap: 8px; margin: 3px 0; }
+    .item input[type=checkbox] { margin-top: 5px; }
+    .item .text { flex: 1; white-space: pre-wrap; word-break: break-word; }
+    .item.done .text { color: #888; text-decoration: line-through; }
+    .item .x { visibility: hidden; color: #888; }
+    .item:hover .x { visibility: visible; }
+    .add { width: 100%; box-sizing: border-box; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+  <p class="small">[ <a href="index.html">home</a> ] [ <a href="blog.html">blog</a> ]</p>
+  <h1>notes</h1>
+
+  <!-- ===== LOCKED ===== -->
+  <form id="unlockForm">
+    <p class="small">this page is private.</p>
+    <input type="password" id="password" placeholder="password" autocomplete="current-password" autofocus>
+    <button type="submit">enter</button>
+    <p id="unlockMsg" class="small"></p>
+  </form>
+
+  <!-- ===== UNLOCKED ===== -->
+  <div id="app" class="hidden">
+    <p class="small">
+      [ <button class="linkbtn" id="newListBtn">new list</button> ]
+      [ <button class="linkbtn" id="lockBtn">lock</button> ]
+      <span id="saveStatus" class="muted"></span>
+    </p>
+    <p id="manualSave" class="small hidden">
+      auto-publish is off on this device, so changes aren't saved yet.
+      <button id="downloadBtn">download notes.js</button>
+      and upload it to GitHub, or connect github on your
+      <a href="blog.html">blog</a> page once and this page will save by itself.
+    </p>
+    <div id="lists"></div>
+  </div>
+
+  <script>
+  // ------------------------------------------------------------------
+  // Same idea as the blog: everything lives in notes.js, encrypted with
+  // AES-256-GCM. The password is never stored. Changes save automatically
+  // to GitHub using the token you saved on the blog page (same browser).
+  // ------------------------------------------------------------------
+
+  const OWNER = "DukeWang27";
+  const REPO = "DukeWang27.github.io";
+  const FILE = "notes.js";
+  const TOKEN_KEY = "blogGithubToken"; // shared with blog.html
+  const ITERATIONS = 600000;
+  const SAVE_DELAY = 1500; // wait this long after your last change, then save
+
+  let encryptedBlob = null;
+  let notes = null;      // { lists: [ { name, items: [ { text, done } ] } ] }
+  let password = "";
+  let fileText = "";
+  let saveTimer = null, saving = false, dirty = false, knownSha = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- encryption (same as blog) ----------
+  function toB64(bytes) {
+    const arr = new Uint8Array(bytes);
+    let bin = "";
+    for (let i = 0; i < arr.length; i += 0x8000) bin += String.fromCharCode.apply(null, arr.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  const fromB64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+  async function deriveKey(pass, salt) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function decrypt(pass, blob) {
+    const key = await deriveKey(pass, fromB64(blob.salt));
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(blob.iv) }, key, fromB64(blob.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  async function encrypt(pass, obj) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(pass, salt);
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+    return { v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(data) };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // ---------- drawing the lists ----------
+  function render() {
+    const box = $("lists");
+    box.innerHTML = "";
+    notes.lists.forEach((list, li) => {
+      const div = document.createElement("div");
+      div.className = "list";
+      const doneCount = list.items.filter((it) => it.done).length;
+      div.innerHTML = `
+        <p class="list-title"><span class="list-name">${escapeHtml(list.name)}</span><span class="list-tools">
+          [ <button class="linkbtn" data-act="rename">rename</button> ]
+          ${doneCount ? `[ <button class="linkbtn" data-act="clear">clear checked</button> ]` : ""}
+          [ <button class="linkbtn" data-act="dellist">delete list</button> ]
+        </span></p>
+        ${list.items.map((it, ii) => `
+          <div class="item ${it.done ? "done" : ""}">
+            <input type="checkbox" data-act="toggle" data-i="${ii}" ${it.done ? "checked" : ""}>
+            <span class="text">${escapeHtml(it.text)}</span>
+            <button class="linkbtn x" data-act="delitem" data-i="${ii}" title="delete">×</button>
+          </div>`).join("")}
+        <input type="text" class="add" placeholder="add to ${escapeHtml(list.name)}… (press enter)">`;
+
+      div.addEventListener("click", (e) => {
+        const act = e.target.dataset.act;
+        const i = Number(e.target.dataset.i);
+        if (act === "toggle") { list.items[i].done = e.target.checked; changed(); }
+        else if (act === "delitem") { list.items.splice(i, 1); changed(); }
+        else if (act === "clear") { list.items = list.items.filter((it) => !it.done); changed(); }
+        else if (act === "rename") {
+          const name = prompt("rename list:", list.name);
+          if (name && name.trim()) { list.name = name.trim(); changed(); }
+        } else if (act === "dellist") {
+          if (confirm(`delete the whole "${list.name}" list?`)) { notes.lists.splice(li, 1); changed(); }
+        }
+      });
+
+      const add = div.querySelector(".add");
+      add.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && add.value.trim()) {
+          list.items.push({ text: add.value.trim(), done: false });
+          changed();
+          // keep typing in the same box after it redraws
+          document.querySelectorAll(".add")[li].focus();
+        }
+      });
+      box.appendChild(div);
+    });
+    if (notes.lists.length === 0) box.innerHTML = '<p class="small muted">no lists. click "new list" to start one.</p>';
+  }
+
+  // ---------- saving ----------
+  function getToken() {
+    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  function changed() {
+    render();
+    dirty = true;
+    $("saveStatus").textContent = " · unsaved changes";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, SAVE_DELAY);
+  }
+
+  async function buildFile() {
+    const blob = await encrypt(password, notes);
+    fileText = "// private notes, encrypted. generated by notes.html. don't edit by hand.\n" +
+      "const ENCRYPTED_NOTES = " + JSON.stringify(blob, null, 2) + ";\n";
+  }
+
+  async function save() {
+    if (saving) { saveTimer = setTimeout(save, SAVE_DELAY); return; }
+    saving = true; dirty = false;
+    const status = $("saveStatus");
+    try {
+      await buildFile();
+      if (!getToken()) {
+        $("manualSave").classList.remove("hidden");
+        status.textContent = " · not saved (auto-publish off)";
+        dirty = true;
+        return;
+      }
+      $("manualSave").classList.add("hidden");
+      status.textContent = " · saving…";
+      await putFile(fileText);
+      if (!dirty) status.textContent = " · saved ✓";
+    } catch (err) {
+      dirty = true;
+      status.innerHTML = ' · <span class="error">couldn\'t save (' + escapeHtml(err.message) + ')</span>';
+      $("manualSave").classList.remove("hidden");
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function putFile(text, retry = true) {
+    const url = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}`;
+    const headers = { "Authorization": "Bearer " + getToken(), "Accept": "application/vnd.github+json" };
+    if (!knownSha) {
+      const cur = await fetch(url + "?ref=main", { headers, cache: "no-store" });
+      if (cur.ok) knownSha = (await cur.json()).sha;
+      else if (cur.status !== 404) throw new Error("GitHub said " + cur.status);
+    }
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "update notes", content: toB64(new TextEncoder().encode(text)), sha: knownSha || undefined, branch: "main" }),
+    });
+    if ((res.status === 409 || res.status === 422) && retry) { knownSha = null; return putFile(text, false); }
+    if (!res.ok) throw new Error("GitHub said " + res.status);
+    knownSha = (await res.json()).content.sha;
+  }
+
+  // warn before leaving if something hasn't saved yet
+  window.addEventListener("beforeunload", (e) => {
+    if (notes && (dirty || saving)) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  // ---------- unlock / lock ----------
+  $("unlockForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("unlockMsg");
+    const attempt = $("password").value;
+    msg.className = "small muted";
+    msg.textContent = "unlocking…";
+    try {
+      await loaded; // make sure notes.js has finished loading
+      if (!encryptedBlob) {
+        // never start a blank notebook here: autosave could overwrite your real notes
+        msg.className = "small error";
+        msg.textContent = "couldn't load notes.js. check it's uploaded to your repo, then reload.";
+        return;
+      }
+      notes = await decrypt(attempt, encryptedBlob);
+      password = attempt;
+      $("password").value = "";
+      msg.textContent = "";
+      $("unlockForm").classList.add("hidden");
+      $("app").classList.remove("hidden");
+      $("saveStatus").textContent = getToken() ? " · auto-save on" : " · auto-save off";
+      render();
+    } catch (err) {
+      msg.className = "small error";
+      msg.textContent = "wrong password.";
+    }
+  });
+
+  $("lockBtn").addEventListener("click", () => {
+    if (dirty || saving) { alert("still saving. try again in a second."); return; }
+    notes = null; password = "";
+    $("lists").innerHTML = "";
+    $("app").classList.add("hidden");
+    $("manualSave").classList.add("hidden");
+    $("unlockForm").classList.remove("hidden");
+  });
+
+  $("newListBtn").addEventListener("click", () => {
+    const name = prompt("name of the new list:");
+    if (name && name.trim()) { notes.lists.push({ name: name.trim(), items: [] }); changed(); }
+  });
+
+  $("downloadBtn").addEventListener("click", async () => {
+    if (!fileText) await buildFile();
+    const file = new Blob([fileText], { type: "text/javascript" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = FILE;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
+  // ---------- load notes.js fresh (skip the browser's saved copy) ----------
+  const loaded = new Promise((resolve) => {
+    const loader = document.createElement("script");
+    loader.src = FILE + "?t=" + Date.now();
+    loader.onload = () => { encryptedBlob = (typeof ENCRYPTED_NOTES !== "undefined") ? ENCRYPTED_NOTES : null; resolve(); };
+    loader.onerror = resolve;
+    document.body.appendChild(loader);
+  });
+  </script>
+</body>
+</html>
