@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>roadmap</title>
+  <!-- private page: ask search engines not to list it -->
+  <meta name="robots" content="noindex, nofollow">
+
+  <style>
+    body {
+      font-family: "Times New Roman", Times, serif;
+      font-size: 15px;
+      line-height: 1.6;
+      color: #000;
+      background: #fff;
+      max-width: 760px;      /* a bit wider than the other pages so three lanes fit */
+      margin: 60px auto;
+      padding: 0 16px;
+    }
+    * { box-sizing: border-box; min-width: 0; }
+    h1 { font-size: 26px; margin-bottom: 24px; }
+    a { color: #0000ee; }
+    a:visited { color: #551a8b; }
+    input, button { font-family: inherit; font-size: 14px; }
+    input[type=password] { border: 1px solid #999; padding: 4px 6px; }
+    button { cursor: pointer; }
+    .small { font-size: 13px; }
+    .muted { color: #666; }
+    .error { color: #b00; }
+    .hidden { display: none !important; }
+    .linkbtn { background: none; border: none; padding: 0; color: #0000ee; text-decoration: underline; font-size: 13px; }
+
+    /* progress bars: a thin black line on grey */
+    .bar { height: 4px; background: #e5e5e5; }
+    .bar i { display: block; height: 100%; background: #000; }
+
+    /* the tree */
+    .heads, .tree { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 14px; }
+    .heads div { text-align: center; font-weight: bold; text-decoration: underline; padding-bottom: 10px; }
+    .tree { position: relative; row-gap: 26px; margin-bottom: 40px; }
+    .tree svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    .node {
+      position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: space-between;
+      gap: 6px; min-height: 64px; padding: 7px 9px; background: #fff; border: 1px solid #000;
+      text-align: left; font-size: 14px; line-height: 1.25; color: #000;
+    }
+    .node:hover { background: #f4f4f4; }
+    .node .m { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #666; }
+    .node .bar { flex: 1; }
+    .node.proj { border-width: 2px; }
+    .node.done { background: #eee; color: #555; }
+    .node.next::before {
+      content: "up next"; position: absolute; top: -9px; right: 8px; font-size: 11px; line-height: 1;
+      padding: 2px 5px; background: #000; color: #fff;
+    }
+    .node.start, .node.goal { grid-column: 1 / -1; justify-self: center; width: min(100%, 260px); text-align: center; align-items: center; }
+    .node.goal { border-width: 2px; font-weight: bold; }
+
+    /* the detail box for one node */
+    #detail { border: 1px solid #000; padding: 12px 16px 16px; margin: 0 0 32px; }
+    #detail h2 { font-size: 20px; margin: 2px 0 6px; }
+    #detail .lane { font-size: 12px; color: #666; }
+    #detail ul { margin: 6px 0 0; padding-left: 20px; }
+    #detail .chk { list-style: none; padding: 0; }
+    #detail .chk label { display: flex; gap: 8px; align-items: flex-start; margin: 3px 0; cursor: pointer; }
+    #detail .chk input { margin-top: 5px; }
+    #detail .chk input:checked + span { color: #888; text-decoration: line-through; }
+    .sub { font-weight: bold; margin: 14px 0 2px; }
+
+    @media (max-width: 520px) {
+      .heads, .tree { column-gap: 8px; }
+      .node { font-size: 12.5px; padding: 6px 7px; }
+    }
+  </style>
+</head>
+<body>
+
+  <p class="small">[ <a href="index.html">home</a> ] [ <a href="blog.html">blog</a> ] [ <a href="notes.html">notes</a> ]</p>
+  <h1>roadmap</h1>
+
+  <!-- ===== LOCKED ===== -->
+  <form id="unlockForm">
+    <p class="small">this page is private.</p>
+    <input type="password" id="password" placeholder="password" autocomplete="current-password" autofocus>
+    <button type="submit">enter</button>
+    <p id="unlockMsg" class="small"></p>
+  </form>
+
+  <!-- ===== UNLOCKED ===== -->
+  <div id="app" class="hidden">
+    <p class="small">
+      [ <button class="linkbtn" id="lockBtn">lock</button> ]
+      <span id="saveStatus" class="muted"></span>
+    </p>
+    <p id="manualSave" class="small hidden">
+      auto-publish is off on this device, so checkmarks aren't saved yet.
+      <button id="downloadBtn">download roadmap.js</button>
+      and upload it to GitHub, or connect github on your
+      <a href="blog.html">blog</a> page once and this page will save by itself.
+    </p>
+
+    <p id="total"></p>
+    <div class="bar" style="margin-bottom:6px"><i id="totalBar" style="width:0"></i></div>
+    <p id="laneTotals" class="small muted" style="margin-top:0"></p>
+
+    <!-- shows the node you tapped -->
+    <div id="detail" class="hidden">
+      <p class="small" style="margin:0;float:right">[ <button class="linkbtn" id="closeDetail">close</button> ]</p>
+      <div class="lane" id="dLane"></div>
+      <h2 id="dTitle"></h2>
+      <p id="dWhy" class="small" style="margin:0 0 6px"></p>
+      <div class="bar"><i id="dBar" style="width:0"></i></div>
+      <p id="dCount" class="small muted" style="margin:2px 0 0"></p>
+      <p class="sub">resources</p>
+      <ul id="dRes" class="small"></ul>
+      <p class="sub">checklist</p>
+      <ul id="dChk" class="chk"></ul>
+      <p class="small">[ <button class="linkbtn" id="allBtn">mark all done</button> ] [ <button class="linkbtn" id="noneBtn">clear</button> ]</p>
+    </div>
+
+    <div class="heads" id="heads"></div>
+    <div class="tree" id="tree"><svg id="edges" aria-hidden="true"></svg></div>
+  </div>
+
+  <script>
+  // ------------------------------------------------------------------
+  // Same idea as notes.html: the whole roadmap (topics + your checkmarks)
+  // lives in roadmap.js, encrypted with AES-256-GCM. The password is never
+  // stored. Checking things off saves to GitHub automatically, using the
+  // token you saved on the blog page (same browser).
+  // ------------------------------------------------------------------
+
+  const OWNER = "DukeWang27";
+  const REPO = "DukeWang27.github.io";
+  const FILE = "roadmap.js";
+  const TOKEN_KEY = "blogGithubToken"; // shared with blog.html and notes.html
+  const ITERATIONS = 600000;
+  const SAVE_DELAY = 1500;
+
+  let encryptedBlob = null;
+  let rm = null;   // { lanes, nodes: [...], edges: [[from, to]], done: { "id-0": true } }
+  let password = "";
+  let fileText = "";
+  let saveTimer = null, saving = false, dirty = false, knownSha = null;
+  let current = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- encryption (same as notes) ----------
+  function toB64(bytes) {
+    const arr = new Uint8Array(bytes);
+    let bin = "";
+    for (let i = 0; i < arr.length; i += 0x8000) bin += String.fromCharCode.apply(null, arr.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  const fromB64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+  async function deriveKey(pass, salt) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function decrypt(pass, blob) {
+    const key = await deriveKey(pass, fromB64(blob.salt));
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(blob.iv) }, key, fromB64(blob.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  async function encrypt(pass, obj) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(pass, salt);
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+    return { v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(data) };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // ---------- counting ----------
+  const nodeById = (id) => rm.nodes.find((n) => n.id === id);
+  const isDone = (k) => !!rm.done[k];
+  function count(n) {
+    let d = 0;
+    n.items.forEach((_, i) => { if (isDone(n.id + "-" + i)) d++; });
+    return [d, n.items.length];
+  }
+  const isWide = (n) => n.id === "py" || n.id === "goal";
+
+  // ---------- drawing the tree ----------
+  function buildTree() {
+    $("heads").innerHTML = rm.lanes.map((l) => `<div>${escapeHtml(l)}</div>`).join("");
+    const tree = $("tree");
+    tree.querySelectorAll(".node").forEach((el) => el.remove());
+    tree.insertAdjacentHTML("beforeend", rm.nodes.map((n) => {
+      const cls = ["node", n.id === "py" ? "start" : "", n.id === "goal" ? "goal" : "", n.proj ? "proj" : ""].join(" ");
+      const col = isWide(n) ? "1 / -1" : String(n.col + 1);
+      return `<button class="${cls}" id="n-${escapeHtml(n.id)}" data-id="${escapeHtml(n.id)}" style="grid-row:${n.row + 1};grid-column:${col}">
+        <span>${escapeHtml(n.title)}</span>
+        <span class="m"><span class="bar"><i></i></span><span class="c"></span></span></button>`;
+    }).join(""));
+    paint();
+  }
+
+  function paint() {
+    let D = 0, T = 0;
+    const lane = rm.lanes.map(() => [0, 0]);
+    const next = rm.lanes.map(() => null);
+    rm.nodes.slice().sort((a, b) => a.row - b.row).forEach((n) => {
+      const [d, t] = count(n);
+      D += d; T += t; lane[n.lane][0] += d; lane[n.lane][1] += t;
+      const el = $("n-" + n.id);
+      el.querySelector("i").style.width = (t ? d / t * 100 : 0) + "%";
+      el.querySelector(".c").textContent = d + "/" + t;
+      el.classList.toggle("done", d === t);
+      el.classList.remove("next");
+      if (d < t && next[n.lane] === null && !isWide(n)) next[n.lane] = el;
+    });
+    next.forEach((el) => el && el.classList.add("next"));
+    $("total").innerHTML = `<b>${D}</b> of ${T} steps done`;
+    $("totalBar").style.width = (T ? D / T * 100 : 0) + "%";
+    $("laneTotals").textContent = rm.lanes.map((l, i) => `${l} ${lane[i][0]}/${lane[i][1]}`).join(" · ");
+    drawEdges();
+  }
+
+  function drawEdges() {
+    const tree = $("tree"), svg = $("edges");
+    if (!rm || $("app").classList.contains("hidden")) return;
+    const r = tree.getBoundingClientRect();
+    svg.setAttribute("viewBox", `0 0 ${r.width} ${r.height}`);
+    svg.innerHTML = rm.edges.map(([a, b]) => {
+      const ea = $("n-" + a), eb = $("n-" + b);
+      if (!ea || !eb) return "";
+      const A = ea.getBoundingClientRect(), B = eb.getBoundingClientRect();
+      const x1 = A.left + A.width / 2 - r.left, y1 = A.bottom - r.top;
+      const x2 = B.left + B.width / 2 - r.left, y2 = B.top - r.top;
+      const dy = Math.max(12, (y2 - y1) / 2);
+      const [d, t] = count(nodeById(a));
+      return `<path d="M${x1} ${y1} C${x1} ${y1 + dy} ${x2} ${y2 - dy} ${x2} ${y2}" fill="none" stroke="${d === t ? "#000" : "#bbb"}" stroke-width="1.5"/>`;
+    }).join("");
+  }
+  const resizer = new ResizeObserver(drawEdges);
+  resizer.observe($("tree"));
+
+  // ---------- the detail box ----------
+  function openNode(id) {
+    current = nodeById(id);
+    if (!current) return;
+    $("dLane").textContent = rm.lanes[current.lane] + (current.proj ? " · project" : "");
+    $("dTitle").textContent = current.title;
+    $("dWhy").textContent = current.why;
+    $("dRes").innerHTML = current.res.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
+    $("dChk").innerHTML = current.items.map((it, i) => {
+      const k = current.id + "-" + i;
+      return `<li><label><input type="checkbox" data-k="${escapeHtml(k)}" ${isDone(k) ? "checked" : ""}><span>${escapeHtml(it)}</span></label></li>`;
+    }).join("");
+    updateDetail();
+    $("detail").classList.remove("hidden");
+    $("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function updateDetail() {
+    const [d, t] = count(current);
+    $("dBar").style.width = (t ? d / t * 100 : 0) + "%";
+    $("dCount").textContent = `${d} of ${t} done`;
+  }
+  function setItems(value) {
+    current.items.forEach((_, i) => { rm.done[current.id + "-" + i] = value; });
+    openNode(current.id);
+    changed();
+  }
+
+  $("tree").addEventListener("click", (e) => {
+    const b = e.target.closest(".node");
+    if (b) openNode(b.dataset.id);
+  });
+  $("dChk").addEventListener("change", (e) => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    rm.done[k] = e.target.checked;
+    updateDetail();
+    changed();
+  });
+  $("allBtn").addEventListener("click", () => setItems(true));
+  $("noneBtn").addEventListener("click", () => setItems(false));
+  $("closeDetail").addEventListener("click", () => $("detail").classList.add("hidden"));
+
+  // ---------- saving (same as notes) ----------
+  function getToken() {
+    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  function changed() {
+    paint();
+    dirty = true;
+    $("saveStatus").textContent = " · unsaved changes";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, SAVE_DELAY);
+  }
+
+  async function buildFile() {
+    const blob = await encrypt(password, rm);
+    fileText = "// private roadmap, encrypted. generated by roadmap.html. don't edit by hand.\n" +
+      "const ENCRYPTED_ROADMAP = " + JSON.stringify(blob, null, 2) + ";\n";
+  }
+
+  async function save() {
+    if (saving) { saveTimer = setTimeout(save, SAVE_DELAY); return; }
+    saving = true; dirty = false;
+    const status = $("saveStatus");
+    try {
+      await buildFile();
+      if (!getToken()) {
+        $("manualSave").classList.remove("hidden");
+        status.textContent = " · not saved (auto-publish off)";
+        dirty = true;
+        return;
+      }
+      $("manualSave").classList.add("hidden");
+      status.textContent = " · saving…";
+      await putFile(fileText);
+      if (!dirty) status.textContent = " · saved ✓";
+    } catch (err) {
+      dirty = true;
+      status.innerHTML = ' · <span class="error">couldn\'t save (' + escapeHtml(err.message) + ')</span>';
+      $("manualSave").classList.remove("hidden");
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function putFile(text, retry = true) {
+    const url = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}`;
+    const headers = { "Authorization": "Bearer " + getToken(), "Accept": "application/vnd.github+json" };
+    if (!knownSha) {
+      const cur = await fetch(url + "?ref=main", { headers, cache: "no-store" });
+      if (cur.ok) knownSha = (await cur.json()).sha;
+      else if (cur.status !== 404) throw new Error("GitHub said " + cur.status);
+    }
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "update roadmap", content: toB64(new TextEncoder().encode(text)), sha: knownSha || undefined, branch: "main" }),
+    });
+    if ((res.status === 409 || res.status === 422) && retry) { knownSha = null; return putFile(text, false); }
+    if (!res.ok) throw new Error("GitHub said " + res.status);
+    knownSha = (await res.json()).content.sha;
+  }
+
+  window.addEventListener("beforeunload", (e) => {
+    if (rm && (dirty || saving)) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  // ---------- unlock / lock ----------
+  $("unlockForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("unlockMsg");
+    const attempt = $("password").value;
+    msg.className = "small muted";
+    msg.textContent = "unlocking…";
+    try {
+      await loaded;
+      if (!encryptedBlob) {
+        msg.className = "small error";
+        msg.textContent = "couldn't load roadmap.js. check it's uploaded to your repo, then reload.";
+        return;
+      }
+      rm = await decrypt(attempt, encryptedBlob);
+      password = attempt;
+      $("password").value = "";
+      msg.textContent = "";
+      $("unlockForm").classList.add("hidden");
+      $("app").classList.remove("hidden");
+      $("saveStatus").textContent = getToken() ? " · auto-save on" : " · auto-save off";
+      buildTree();
+    } catch (err) {
+      msg.className = "small error";
+      msg.textContent = "wrong password.";
+    }
+  });
+
+  $("lockBtn").addEventListener("click", () => {
+    if (dirty || saving) { $("saveStatus").textContent = " · still saving, try again in a second"; return; }
+    rm = null; password = ""; current = null;
+    $("tree").querySelectorAll(".node").forEach((el) => el.remove());
+    $("edges").innerHTML = "";
+    $("detail").classList.add("hidden");
+    $("app").classList.add("hidden");
+    $("manualSave").classList.add("hidden");
+    $("unlockForm").classList.remove("hidden");
+  });
+
+  $("downloadBtn").addEventListener("click", async () => {
+    if (!fileText) await buildFile();
+    const file = new Blob([fileText], { type: "text/javascript" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = FILE;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  });
+
+  // ---------- load roadmap.js fresh (skip the browser's saved copy) ----------
+  const loaded = new Promise((resolve) => {
+    const loader = document.createElement("script");
+    loader.src = FILE + "?t=" + Date.now();
+    loader.onload = () => { encryptedBlob = (typeof ENCRYPTED_ROADMAP !== "undefined") ? ENCRYPTED_ROADMAP : null; resolve(); };
+    loader.onerror = resolve;
+    document.body.appendChild(loader);
+  });
+  </script>
+</body>
+</html>
